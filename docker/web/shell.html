@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+<meta name="theme-color" content="#0a2e66">
+<title>$GODOT_PROJECT_NAME</title>
+<!-- Khung HTML bản Web (thay khung mặc định có logo Godot). Xuất bằng preset "Web" (tools/client/common.py).
+     Nền màn tải = ảnh khởi động của game ($GODOT_SPLASH = assets/ui/login/brand_splash.png) -> tải xong chuyển
+     sang màn khởi động của engine (cùng ảnh) nên liền mạch. -->
+<style>
+@font-face { font-family: "Baloo 2"; src: url("/fonts/Baloo2.ttf") format("truetype"); font-weight: 400 800; font-display: swap; }
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body {
+	color: #fff; background: $GODOT_SPLASH_COLOR; overflow: hidden; touch-action: none;
+	font-family: "Baloo 2", "Nunito", "Segoe UI", Roboto, Arial, sans-serif;
+	-webkit-user-select: none; user-select: none;
+}
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+
+#status {
+	position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center;
+	justify-content: flex-end; visibility: hidden; transition: opacity .5s ease;
+	background: $GODOT_SPLASH_COLOR url("$GODOT_SPLASH") center / cover no-repeat;
+}
+#status.fade { opacity: 0; pointer-events: none; }
+#status::before {   /* tối dần ở đáy cho chữ dễ đọc */
+	content: ""; position: absolute; inset: 55% 0 0 0;
+	background: linear-gradient(to bottom, rgba(4, 20, 50, 0), rgba(4, 20, 50, .75));
+}
+.load {
+	position: relative; width: min(620px, 86vw); margin-bottom: max(5vh, 28px);
+	display: flex; align-items: center; gap: 14px;
+}
+.load img {
+	width: clamp(44px, 9vmin, 72px); height: auto; flex: none;
+	filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .35)); animation: bob 1.4s ease-in-out infinite;
+}
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-10px) rotate(6deg); } }
+.box { flex: 1; min-width: 0; }
+.row { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px 6px; }
+#label { font-size: clamp(15px, 2.6vmin, 20px); font-weight: 700; text-shadow: 0 2px 0 #08346e, 0 0 8px rgba(8, 52, 110, .8); }
+#pct { font-size: clamp(16px, 3vmin, 24px); font-weight: 800; color: #ffe066; text-shadow: 0 2px 0 #8a4b00; }
+.track {
+	height: clamp(14px, 2.4vmin, 20px); border-radius: 999px; overflow: hidden;
+	background: rgba(3, 22, 56, .65); border: 2px solid rgba(255, 255, 255, .85);
+	box-shadow: 0 4px 14px rgba(0, 0, 0, .35), inset 0 2px 6px rgba(0, 0, 0, .5);
+}
+#fill {
+	height: 100%; width: 0%; border-radius: 999px; transition: width .25s ease;
+	background:
+		repeating-linear-gradient(-45deg, rgba(255, 255, 255, .22) 0 10px, rgba(255, 255, 255, 0) 10px 20px),
+		linear-gradient(to bottom, #a5f3fc, #38bdf8 55%, #0284c7);
+	background-size: 28px 28px, 100% 100%;
+	animation: flow .8s linear infinite;
+	box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .18), inset 0 3px 0 rgba(255, 255, 255, .45);
+}
+#fill.wait { width: 35% !important; animation: flow .8s linear infinite, wait 1.4s ease-in-out infinite alternate; }
+@keyframes flow { to { background-position: 28px 0, 0 0; } }
+@keyframes wait { from { margin-left: 0; } to { margin-left: 65%; } }
+#detail { margin: 6px 4px 0; font-size: clamp(12px, 2vmin, 15px); opacity: .9; text-shadow: 0 1px 2px #062a5c; min-height: 1.2em; }
+#notice {
+	display: none; position: relative; max-width: min(560px, 88vw); margin-bottom: 6vh; padding: 16px 20px;
+	border-radius: 16px; background: rgba(127, 29, 29, .9); border: 2px solid #fca5a5;
+	font-size: 16px; line-height: 1.45; text-align: center; box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+	-webkit-user-select: text; user-select: text;
+}
+#notice button {
+	margin-top: 12px; padding: 8px 22px; border: 0; border-radius: 999px; cursor: pointer;
+	font: inherit; font-weight: 800; color: #08346e; background: #ffe066; box-shadow: 0 3px 0 #b7791f;
+}
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas">Trình duyệt của bạn không hỗ trợ canvas.</canvas>
+<noscript>Hãy bật JavaScript để chơi.</noscript>
+
+<div id="status">
+	<div class="load" id="load">
+		<img id="mascot" alt="">
+		<div class="box">
+			<div class="row"><span id="label">Đang tải trò chơi...</span><span id="pct"></span></div>
+			<div class="track"><div id="fill" class="wait"></div></div>
+			<div id="detail"></div>
+		</div>
+	</div>
+	<div id="notice"><div id="notice-text"></div><button onclick="location.reload()">Thử lại</button></div>
+</div>
+
+<script src="$GODOT_URL"></script>
+<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const status = document.getElementById('status');
+	const fill = document.getElementById('fill');
+	const pct = document.getElementById('pct');
+	const label = document.getElementById('label');
+	const detail = document.getElementById('detail');
+	const mascot = document.getElementById('mascot');
+	mascot.src = (GODOT_CONFIG.executable || 'index') + '.icon.png';   // icon của game (nhân vật bóng nước)
+	mascot.onerror = () => { mascot.style.display = 'none'; };
+	status.style.visibility = 'visible';
+
+	const mb = (b) => (b / 1048576).toFixed(1) + ' MB';
+	let t0 = performance.now();
+
+	function fail(err) {
+		console.error(err);
+		let msg = (err instanceof Error) ? err.message : (typeof err === 'string' ? err : 'Lỗi không xác định.');
+		document.getElementById('load').style.display = 'none';
+		document.getElementById('notice-text').textContent = 'Không mở được trò chơi.\n' + msg;
+		document.getElementById('notice-text').style.whiteSpace = 'pre-line';
+		document.getElementById('notice').style.display = 'block';
+	}
+
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length !== 0) {
+		fail('Trình duyệt này thiếu tính năng cần thiết:\n' + missing.join('\n') +
+			'\nHãy dùng Chrome, Edge, Firefox hoặc Safari bản mới.');
+		return;
+	}
+	engine.startGame({
+		onProgress: function (current, total) {
+			if (current > 0 && total > 0) {
+				fill.classList.remove('wait');
+				const p = Math.min(100, Math.floor(current * 100 / total));
+				fill.style.width = p + '%';
+				pct.textContent = p + '%';
+				const s = (performance.now() - t0) / 1000;
+				detail.textContent = mb(current) + ' / ' + mb(total) + (s > 1 ? '  ·  ' + mb(current / s) + '/s' : '');
+				if (p >= 100) label.textContent = 'Đang khởi động...';
+			} else {
+				fill.classList.add('wait');
+			}
+		},
+	}).then(() => {
+		status.classList.add('fade');
+		setTimeout(() => status.remove(), 600);
+	}, fail);
+}());
+</script>
+</body>
+</html>

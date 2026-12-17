@@ -22,8 +22,9 @@ const PUB_KEY := "res://keys/manifest_pub.pem"
 const CONTENT_DIR := "user://content"
 const INSTALLED := "user://content/installed.json"
 const GAME_SCENE := "res://scenes/main.tscn"
-const BG := "res://assets/ui/login/login_bg.webp"
-const FONT := "res://assets/fonts/Nunito.ttf"
+const BG := "res://assets/ui/login/brand_splash.png"   # cùng ảnh khởi động -> liền mạch
+const MASCOT := "res://assets/ui/login/brand_icon_fg.png"
+const FONT := "res://assets/fonts/Baloo2.ttf"
 const FILE_RE := "^core-[a-z0-9_-]{1,58}\\.pck$"
 const MAX_TRIES := 6
 const CONNECT_TIMEOUT_MS := 15000
@@ -33,6 +34,9 @@ const FRAME_BUDGET_MS := 12
 var _base := ""
 var _status: Label
 var _detail: Label
+var _pct: Label
+var _mascot: TextureRect
+var _t := 0.0
 var _bar: ProgressBar
 var _button: Button
 var _action := Callable()
@@ -48,11 +52,20 @@ func _ready() -> void:
 		if a.begins_with("--api-url="): _base = a.substr(10).trim_suffix("/")
 	DirAccess.make_dir_recursive_absolute(CONTENT_DIR)
 	_build_ui()
+	for a in OS.get_cmdline_user_args():   # chụp giao diện để kiểm tra: -- --launcher-shot=<ảnh.png>
+		if a.begins_with("--launcher-shot="):
+			_say("Đang tải dữ liệu khởi động...")
+			_total = 7210684; _done = 2884273; _bar.visible = true; _progress()
+			await get_tree().create_timer(0.6).timeout
+			get_viewport().get_texture().get_image().save_png(a.substr(16))
+			get_tree().quit()
+			return
 	_run()
 
 func _run() -> void:
 	_set_button("", Callable())
 	_bar.visible = false
+	_pct.text = ""
 	_detail.text = ""
 	_say("Đang kiểm tra phiên bản...")
 	var installed := _read_json(INSTALLED)
@@ -325,43 +338,108 @@ func _build_ui() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	var shade := TextureRect.new()   # tối dần ở đáy cho chữ dễ đọc
+	var g := Gradient.new()
+	g.set_color(0, Color(0.016, 0.078, 0.2, 0.0))
+	g.set_color(1, Color(0.016, 0.078, 0.2, 0.75))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0); gt.fill_to = Vector2(0, 1)
+	shade.texture = gt
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.anchor_top = 0.78; shade.anchor_right = 1; shade.anchor_bottom = 1
+	add_child(shade)
+
+	var row := HBoxContainer.new()   # [nhân vật] [chữ + thanh tiến độ]
+	row.anchor_left = 0.5; row.anchor_right = 0.5; row.anchor_top = 1; row.anchor_bottom = 1
+	row.offset_left = -250; row.offset_right = 410; row.offset_top = -128; row.offset_bottom = -22
+	row.add_theme_constant_override("separation", 16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(row)
+	_mascot = TextureRect.new()
+	if ResourceLoader.exists(MASCOT): _mascot.texture = load(MASCOT)
+	_mascot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_mascot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	# neo đáy giữa, bên trái hàng chữ (không để trong container: _process đổi vị trí để nhân vật nhún)
+	_mascot.anchor_left = 0.5; _mascot.anchor_right = 0.5; _mascot.anchor_top = 1; _mascot.anchor_bottom = 1
+	_mascot.offset_left = -400; _mascot.offset_right = -256; _mascot.offset_top = -150; _mascot.offset_bottom = -6
+	_mascot.pivot_offset = Vector2(72, 72)
+	add_child(_mascot)
 	var box := VBoxContainer.new()
-	box.anchor_left = 0.2; box.anchor_right = 0.8; box.anchor_top = 0.66; box.anchor_bottom = 0.96
-	box.add_theme_constant_override("separation", 10)
-	add_child(box)
-	_status = _label(24)
-	box.add_child(_status)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 6)
+	row.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	_status = _label(20)
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_status)
+	_pct = _label(22)
+	_pct.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_pct.custom_minimum_size = Vector2(64, 0)
+	_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_pct.add_theme_color_override("font_color", Color("#ffe066"))
+	_pct.add_theme_color_override("font_outline_color", Color("#8a4b00"))
+	head.add_child(_pct)
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size = Vector2(0, 20)
 	_bar.show_percentage = false
 	_bar.max_value = 1.0
 	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("#38bdf8"); fill.set_corner_radius_all(8)
+	fill.bg_color = Color("#38bdf8"); fill.set_corner_radius_all(10)
+	fill.border_width_top = 3; fill.border_color = Color("#a5f3fc")
 	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0, 0, 0, 0.5); back.set_corner_radius_all(8)
+	back.bg_color = Color(0.012, 0.086, 0.22, 0.7); back.set_corner_radius_all(10)
+	back.set_border_width_all(2); back.border_color = Color(1, 1, 1, 0.85)
+	back.shadow_color = Color(0, 0, 0, 0.35); back.shadow_size = 6
 	_bar.add_theme_stylebox_override("fill", fill)
 	_bar.add_theme_stylebox_override("background", back)
 	box.add_child(_bar)
-	_detail = _label(16)
+	_detail = _label(15)
+	_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	box.add_child(_detail)
 	_button = Button.new()
 	_button.custom_minimum_size = Vector2(220, 52)
-	_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_button.add_theme_font_size_override("font_size", 22)
+	if ResourceLoader.exists(FONT): _button.add_theme_font_override("font", load(FONT))
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color("#ffe066"); bs.set_corner_radius_all(26); bs.shadow_color = Color("#b7791f"); bs.shadow_offset = Vector2(0, 4); bs.shadow_size = 1
+	var bh := bs.duplicate(); bh.bg_color = Color("#fff0a0")
+	_button.add_theme_stylebox_override("normal", bs)
+	_button.add_theme_stylebox_override("hover", bh)
+	_button.add_theme_stylebox_override("pressed", bh)
+	_button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_button.add_theme_color_override("font_color", Color("#08346e"))
+	_button.add_theme_color_override("font_hover_color", Color("#08346e"))
+	_button.add_theme_color_override("font_pressed_color", Color("#08346e"))
+	_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_button.visible = false
 	_button.pressed.connect(func(): if _action.is_valid(): _action.call())
-	box.add_child(_button)
+	box.add_child(_button)   # hiện thay thanh tiến độ khi lỗi / cần APK mới
 	var ver := _label(13)
 	ver.text = "Launcher v%d" % LAUNCHER_VERSION
+	ver.modulate.a = 0.6
 	ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.offset_left = -200; ver.offset_top = -26; ver.offset_right = -10; ver.offset_bottom = -6
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(ver)
+
+func _process(delta: float) -> void:   # nhân vật bóng nước nhún nhảy
+	if _mascot == null: return
+	_t += delta
+	_mascot.offset_top = -150.0 - sin(_t * 4.5) * 7.0
+	_mascot.offset_bottom = _mascot.offset_top + 144.0
+	_mascot.rotation = sin(_t * 4.5 + 1.2) * 0.1
 
 func _label(size: int) -> Label:
 	var l := Label.new()
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_outline_color", Color(0.04, 0.16, 0.35))
+	l.add_theme_color_override("font_outline_color", Color("#08346e"))
 	l.add_theme_constant_override("outline_size", 6)
 	if ResourceLoader.exists(FONT): l.add_theme_font_override("font", load(FONT))
 	return l
@@ -383,4 +461,5 @@ func _set_button(t: String, a: Callable) -> void:
 func _progress() -> void:
 	if _total <= 0: return
 	_bar.value = float(_done) / _total
+	_pct.text = "%d%%" % int(100.0 * _done / _total)
 	_detail.text = "%.1f / %.1f MB" % [_done / 1048576.0, _total / 1048576.0]

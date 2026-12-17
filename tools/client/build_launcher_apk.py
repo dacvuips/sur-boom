@@ -31,7 +31,14 @@ PROJ = c.BUILD / "launcher_project"
 OUT = c.BUILD / "launcher"
 # Đường dẫn giữ nguyên như trong game (cùng uid) để core nạp đè không lệch.
 FILES = ["launcher/launcher.gd", "launcher/launcher.tscn", "keys/manifest_pub.pem",
-         "assets/fonts/Nunito.ttf", "assets/fonts/OFL-Nunito.txt", "assets/ui/login/login_bg.webp"]
+         "assets/fonts/Nunito.ttf", "assets/fonts/OFL-Nunito.txt", "assets/fonts/Baloo2.ttf", "assets/fonts/OFL-Baloo2.txt", "assets/ui/login/login_bg.webp",
+         # ảnh khởi động + icon của game (tools/client/make_brand.py) — thay mọi hình của Godot
+         "assets/ui/login/brand_splash.png", "assets/ui/login/brand_icon.png",
+         "assets/ui/login/brand_icon_fg.png", "assets/ui/login/brand_icon_bg.png", "assets/ui/login/brand_icon_mono.png"]
+ICONS = """launcher_icons/main_192x192="res://assets/ui/login/brand_icon.png"
+launcher_icons/adaptive_foreground_432x432="res://assets/ui/login/brand_icon_fg.png"
+launcher_icons/adaptive_background_432x432="res://assets/ui/login/brand_icon_bg.png"
+launcher_icons/adaptive_monochrome_432x432="res://assets/ui/login/brand_icon_mono.png\""""
 
 
 def copy_with_sidecars(rel: str) -> None:
@@ -67,7 +74,7 @@ def project_godot(api_url: str, settings_hash: str) -> str:
 
 
 def export_presets(code: int, name: str, package: str, release: bool) -> str:
-    android = c.ANDROID_OPTIONS.format(code=code, name=name, package=package)
+    android = c.ANDROID_OPTIONS.format(code=code, name=name, package=package) + "\n" + ICONS
     if release:   # Godot đọc đường dẫn/mật khẩu keystore từ GODOT_ANDROID_KEYSTORE_RELEASE_* (không ghi vào file)
         android += '\nkeystore/release=""\nkeystore/release_user=""\nkeystore/release_password=""'
     p0 = c._preset(0, "Android Launcher", "Android", "all_resources", [], ["*.txt"], android)

@@ -14,6 +14,10 @@ config/name="Bóng Nước Đại Náo"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7")
 run/max_fps=60
+boot_splash/bg_color=Color(0.039, 0.18, 0.4, 1)
+boot_splash/stretch_mode=4
+boot_splash/image="res://assets/ui/login/brand_splash.png"
+config/icon="res://assets/ui/login/brand_icon.png"
 
 [display]
 
