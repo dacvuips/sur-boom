@@ -1,0 +1,5 @@
+# Bối cảnh build chỉ cần 3 thứ — bỏ hết phần còn lại (ảnh gốc ~600 MB, .godot, gói .pck...).
+*
+!docker/web/nginx.conf
+!web/**
+!build/web/**

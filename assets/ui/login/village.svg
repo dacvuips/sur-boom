@@ -1,0 +1,11 @@
+<svg viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg" width="1200" height="400">
+    <path d="M0 210 Q150 120 320 190 T640 170 T960 190 T1200 150 V400 H0Z" fill="#5fbf6a"/>
+    <path d="M0 260 Q200 200 420 250 T820 240 T1200 230 V400 H0Z" fill="#4caf50"/>
+    <g fill="#2f7d32"><circle cx="90" cy="230" r="38"/><circle cx="130" cy="215" r="30"/><circle cx="1080" cy="215" r="40"/><circle cx="1130" cy="232" r="30"/><circle cx="600" cy="232" r="26"/></g>
+    <g fill="#7c4a24"><rect x="104" y="250" width="10" height="30"/><rect x="1095" y="240" width="10" height="34"/></g>
+    <g transform="translate(220 205)"><rect width="90" height="62" fill="#fff3d6"/><path d="M-10 4 L45 -40 L100 4Z" fill="#ef6c4a"/><rect x="34" y="28" width="22" height="34" fill="#8b5e3c"/><rect x="10" y="14" width="16" height="14" fill="#7dd3fc"/><rect x="64" y="14" width="16" height="14" fill="#7dd3fc"/></g>
+    <g transform="translate(860 200)"><rect width="100" height="66" fill="#fde7c6"/><path d="M-10 4 L50 -44 L110 4Z" fill="#3b82f6"/><rect x="40" y="30" width="22" height="36" fill="#8b5e3c"/><rect x="12" y="16" width="18" height="14" fill="#7dd3fc"/><rect x="70" y="16" width="18" height="14" fill="#7dd3fc"/></g>
+    <g transform="translate(700 230) scale(.7)"><rect width="80" height="56" fill="#fff"/><path d="M-8 4 L40 -36 L88 4Z" fill="#a855f7"/><rect x="30" y="24" width="20" height="32" fill="#8b5e3c"/></g>
+    <path d="M0 330 Q300 300 600 330 T1200 320 V400 H0Z" fill="#e9d29a"/>
+    <path d="M520 400 Q560 330 600 300 Q640 330 680 400Z" fill="#d9be7f"/>
+  </svg>

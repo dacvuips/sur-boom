@@ -1,0 +1,250 @@
+# Chạy tay -> xuất gói nội dung đổi + core + bản Web (+ APK launcher khi cần) -> image bom-web -> VPS.
+# Cài đặt 1 lần (biến / secret / environment "production"): docs/DEPLOY.md mục "GitHub Actions".
+#
+# Thứ tự đưa lên VPS (quan trọng):
+#   1. gói .pck mới (tên có mã băm, không đè gói đang dùng)  2. APK mới (nếu có)
+#   3. image bom-web mới (index.pck = core mới)               4. manifest + chữ ký (launcher APK thấy bản mới từ đây)
+# Gói của bản trước được giữ lại nên người đang chơi / đang tải dở không bị hỏng.
+name: Game client
+
+# Chỉ chạy tay: tài nguyên gốc (boomviet/data) không nằm trong git. Muốn tự chạy khi push thì cần runner có sẵn
+# dữ liệu (self-hosted) hoặc repo private chứa đủ dữ liệu, rồi thêm lại "push: branches: [main]".
+on:
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "Build + phát APK launcher (bắt buộc khi đổi project.godot / launcher / khóa ký)"
+        type: boolean
+        default: false
+      force_packs:
+        description: "Ép xuất lại gói (vd: ui,audio hoặc all)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-client
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT: ${{ github.workspace }}/.ci/godot
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      apk: ${{ steps.apk.outputs.build }}
+    env:
+      DOMAIN: ${{ vars.DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Có đủ tài nguyên gốc?
+        run: |
+          # boomviet/data không nằm trong git (repo public). Thiếu thì dừng — xuất gói lúc này sẽ ra gói ảnh RỖNG
+          # và người chơi mất hết hình. Phát bản từ máy có dữ liệu: docs/DEPLOY.md mục "Phát hành".
+          if [ ! -f boomviet/data/index.json ]; then
+            echo "::error::Thiếu boomviet/data (không có trong git) — CI không build gói được. Build trên máy dev."
+            exit 1
+          fi
+      - id: tag
+        run: echo "tag=$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Godot + export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}
+      - name: Cài Godot ${{ env.GODOT_VERSION }}
+        run: |
+          set -euo pipefail
+          V="$GODOT_VERSION-stable"
+          base="https://github.com/godotengine/godot-builds/releases/download/$V"
+          if [ ! -x "$GODOT" ]; then
+            mkdir -p .ci && cd .ci
+            curl -fsSL -o godot.zip "$base/Godot_v${V}_linux.x86_64.zip"
+            unzip -q godot.zip && mv "Godot_v${V}_linux.x86_64" godot && rm godot.zip
+            cd ..
+          fi
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          if [ ! -f "$T/version.txt" ]; then
+            curl -fsSL -o /tmp/tpl.tpz "$base/Godot_v${V}_export_templates.tpz"
+            mkdir -p "$T" && unzip -q /tmp/tpl.tpz -d /tmp/tpl && mv /tmp/tpl/templates/* "$T/" && rm -rf /tmp/tpl /tmp/tpl.tpz
+          fi
+          "$GODOT" --version
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cài đặt Android cho Godot (SDK của runner + debug keystore)
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.7.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          sed -i 's/^          //' ~/.config/godot/editor_settings-4.7.tres
+
+      - name: Cache .godot (ảnh đã nhập)
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: godot-import-${{ env.GODOT_VERSION }}-${{ hashFiles('**/*.import') }}
+          restore-keys: godot-import-${{ env.GODOT_VERSION }}-
+      - name: Nhập tài nguyên
+        run: timeout 40m "$GODOT" --headless --import --path . || timeout 40m "$GODOT" --headless --import --path .
+
+      - name: Manifest đang chạy trên máy chủ (để chỉ xuất gói đã đổi)
+        run: |
+          mkdir -p build/client
+          code=$(curl -sS -o build/client/manifest.json -w '%{http_code}' "https://$DOMAIN/v1/client/manifest" || true)
+          if [ "$code" != "200" ]; then echo "Chưa có bản nào trên máy chủ ($code) — xuất tất cả gói"; rm -f build/client/manifest.json; fi
+
+      - name: Xuất gói + core + Web, ký manifest
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$MANIFEST_SIGNING_KEY" ] || { echo "Thiếu secret MANIFEST_SIGNING_KEY"; exit 1; }
+          umask 077
+          printf '%s\n' "$MANIFEST_SIGNING_KEY" > "$RUNNER_TEMP/manifest_signing.pem"
+          python3 tools/client/build_client_update.py --godot "$GODOT" \
+            --sign-key "$RUNNER_TEMP/manifest_signing.pem" \
+            --apk-url "https://$DOMAIN/download/bom.apk" \
+            --force "${{ inputs.force_packs }}"
+          rm -f "$RUNNER_TEMP/manifest_signing.pem"
+
+      - name: Cần APK mới?
+        id: apk
+        run: |
+          old=$(curl -fsS "https://$DOMAIN/v1/client/manifest" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("settings_hash",""))' || true)
+          new=$(python3 -c 'import json; print(json.load(open("build/client/manifest.json"))["settings_hash"])')
+          if [ "${{ inputs.build_apk }}" = "true" ] || [ "$old" != "$new" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"; echo "APK: build ($old -> $new)"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build APK launcher (keystore phát hành)
+        if: steps.apk.outputs.build == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_B64" ] || { echo "Thiếu secret ANDROID_KEYSTORE_BASE64"; exit 1; }
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          python3 tools/client/build_launcher_apk.py --godot "$GODOT" --api-url "https://$DOMAIN" \
+            --release --publish --version-code "$((1000 + GITHUB_RUN_NUMBER))" --version-name "1.${GITHUB_RUN_NUMBER}"
+          rm -f "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+
+      - uses: docker/setup-qemu-action@v3
+        if: ${{ vars.VPS_PLATFORM == 'linux/arm64' }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_PASSWORD }}
+      - name: Image bom-web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/web/Dockerfile
+          platforms: ${{ vars.VPS_PLATFORM || 'linux/amd64' }}
+          push: true
+          provenance: true
+          sbom: true
+          tags: |
+            ${{ vars.DOCKER_HUB_USERNAME }}/bom-web:${{ steps.tag.outputs.tag }}
+            ${{ vars.DOCKER_HUB_USERNAME }}/bom-web:latest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client
+          retention-days: 7
+          path: |
+            build/client/
+            build/download/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # Bật "Required reviewers" cho environment này để duyệt tay trước khi lên máy thật.
+    environment: production
+    env:
+      HUB: ${{ vars.DOCKER_HUB_USERNAME }}
+      TAG: ${{ needs.build.outputs.tag }}
+      VPS: ${{ vars.VPS_USER }}@${{ vars.VPS_HOST }}
+      PORT: ${{ vars.VPS_PORT || '22' }}
+      DIR: ${{ vars.REMOTE_DIR || '/opt/bom' }}
+      DOMAIN: ${{ vars.DOMAIN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: client
+          path: build
+      - name: Khóa SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then echo "Thiếu secret VPS_SSH_KEY / VPS_KNOWN_HOSTS"; exit 1; fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+      - name: 1. Gói .pck mới
+        run: |
+          set -euo pipefail
+          S="ssh -o ServerAliveInterval=30 -p $PORT $VPS"
+          have="$($S "mkdir -p '$DIR/client/files' && ls '$DIR/client/files'")"
+          missing=()
+          for f in build/client/files/*.pck; do
+            n="$(basename "$f")"; grep -qxF "$n" <<<"$have" || missing+=("$n")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "Gửi ${#missing[@]} gói: ${missing[*]}"
+            tar -cf - -C build/client/files "${missing[@]}" | $S "cd '$DIR/client/files' && tar -xf - && chmod 644 ${missing[*]}"
+          fi
+      - name: 2. APK launcher
+        if: needs.build.outputs.apk == 'true'
+        run: |
+          tar -cf - -C build/download . | ssh -p "$PORT" "$VPS" "mkdir -p '$DIR/download' && tar -xf - -C '$DIR/download' && chmod -R a+rX '$DIR/download'"
+      - name: 3. Image bom-web
+        run: ssh -p "$PORT" "$VPS" "cd '$DIR' && bash deploy/swarm_up.sh '$HUB' 'web=$TAG'"
+      - name: 4. Manifest + chữ ký, dọn gói cũ
+        run: |
+          set -euo pipefail
+          scp -P "$PORT" -q build/client/manifest.json "$VPS:$DIR/client/manifest.json.new"
+          scp -P "$PORT" -q build/client/manifest.json.sig "$VPS:$DIR/client/manifest.json.sig.new"
+          ssh -p "$PORT" "$VPS" "bash -s" <<EOF
+          set -e
+          cd '$DIR/client'
+          [ -f manifest.json ] && cp manifest.json manifest.prev.json && cp manifest.json.sig manifest.prev.json.sig
+          mv manifest.json.sig.new manifest.json.sig
+          mv manifest.json.new manifest.json
+          keep="\$(cat manifest.json manifest.prev.json 2>/dev/null | grep -oE '"file": *"[a-z0-9_-]+\.pck"' | grep -oE '[a-z0-9_-]+\.pck' | sort -u)"
+          for f in files/*.pck; do grep -qxF "\$(basename "\$f")" <<<"\$keep" || rm -f "\$f"; done
+          EOF
+      - name: Kiểm tra
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "https://$DOMAIN/healthz"
+          curl -fsS -D - -o /dev/null "https://$DOMAIN/v1/client/manifest" | grep -i x-manifest-signature
+          curl -fsS -o /dev/null "https://$DOMAIN/play/index.html"

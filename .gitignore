@@ -1,0 +1,17 @@
+.godot/
+*.tmp
+# sản phẩm build (gói .pck, bản Web, APK, project launcher tạm)
+build/
+# danh sách gói chỉ tồn tại lúc build_client_update.py xuất core
+content_packs.json
+# sinh lại mỗi lần build (tools/client/common.py write_presets)
+export_presets.cfg
+# KHÔNG BAO GIỜ commit khóa riêng / keystore (khóa công khai keys/manifest_pub.pem thì commit)
+*.keystore
+*.jks
+*_signing.pem
+*.key
+# Tài nguyên gốc (ảnh/âm thanh Survivor Boom, bộ tham khảo) — KHÔNG đưa lên GitHub.
+# Build gói trên máy có đủ dữ liệu rồi đưa lên VPS: docs/DEPLOY.md mục "Phát hành".
+boomviet/data/
+bnb_crazy_assets/
