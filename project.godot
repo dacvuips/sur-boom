@@ -24,6 +24,7 @@ config/icon="res://assets/ui/login/brand_icon.png"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 window/vsync/vsync_mode=1
 
 [rendering]

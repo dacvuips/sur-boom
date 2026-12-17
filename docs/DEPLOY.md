@@ -238,3 +238,11 @@ Nên làm tiếp:
 - **Gói dữ liệu bản Web**: tải xong (đã kiểm sha256) thì cất vào Cache Storage `bom-packs` của trình duyệt. F5 hoặc lần sau lấy từ máy, không tải lại qua mạng. Gói của bản cũ bị xoá sau mỗi lần nạp. Gói bị trình duyệt dọn mất thì tự tải lại. APK vẫn giữ gói trong `user://content/` như trước.
 - **Hồ sơ**: gom 0.3 giây rồi gửi. Gửi ngay khi APK xuống nền hoặc trang mất focus. Bản Web còn gửi nốt bằng `fetch keepalive` lúc F5 hoặc đóng tab (`pagehide`).
 - Địa chỉ `/play` (thiếu dấu `/`) chuyển hướng sang `/play/`.
+
+## Tràn màn hình (điện thoại 19.5:9, 20:9...)
+
+- `project.godot`: `window/stretch/aspect="expand"`. Chiều cao luôn 720, màn rộng hơn 16:9 thì rộng hơn 1280, không có viền đen.
+- `UI.sw()` là bề rộng màn hình, `UI.cx()` là lề trái để căn giữa khối giao diện 1280. Nền, cần gạt, nút bom và HUD của bản đồ lớn bám mép. Sảnh, thanh trên cùng, phòng chờ, bảng và hộp thoại nằm giữa màn. Bàn chơi trận thường căn giữa, lớn nhất vừa màn hình.
+- Đổi cỡ màn (xoay máy, đổi cỡ cửa sổ trình duyệt) thì tự căn lại (`NOTIFICATION_RESIZED`, `_fit_stage`).
+- Thêm giao diện mới: đặt theo khung 1280×720 rồi cộng `UI.cx()` nếu muốn nằm giữa; thứ bám mép phải thì dùng `UI.sw() - ...`, đừng ghi 1280.
+- APK phải có `keys/manifest_pub.pem` (include_filter của preset). `build_launcher_apk.py` dừng lại nếu APK thiếu khoá. Thiếu khoá thì launcher báo "Không kết nối được máy chủ" (lỗi của bản 1.1).

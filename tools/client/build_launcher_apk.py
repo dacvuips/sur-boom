@@ -77,8 +77,9 @@ def export_presets(code: int, name: str, package: str, release: bool) -> str:
     android = c.ANDROID_OPTIONS.format(code=code, name=name, package=package) + "\n" + ICONS
     if release:   # Godot đọc đường dẫn/mật khẩu keystore từ GODOT_ANDROID_KEYSTORE_RELEASE_* (không ghi vào file)
         android += '\nkeystore/release=""\nkeystore/release_user=""\nkeystore/release_password=""'
-    p0 = c._preset(0, "Android Launcher", "Android", "all_resources", [], ["*.txt"], android)
-    p1 = c._preset(1, "Windows Launcher", "Windows Desktop", "all_resources", [], ["*.txt"], c.WIN_OPTIONS)
+    # keys/*.pem không phải tài nguyên Godot: phải liệt kê, không thì APK thiếu khoá -> không kiểm được manifest
+    p0 = c._preset(0, "Android Launcher", "Android", "all_resources", ["keys/*.pem"], ["*.txt"], android)
+    p1 = c._preset(1, "Windows Launcher", "Windows Desktop", "all_resources", ["keys/*.pem"], ["*.txt"], c.WIN_OPTIONS)
     return p0 + "\n" + p1
 
 
@@ -126,6 +127,11 @@ def main() -> None:
         c.run_godot(args.godot, [mode, "Android Launcher", str(apk.resolve())], "xuất APK", cwd=PROJ)
         if not apk.exists():
             sys.exit("Không ra APK — kiểm Android SDK/JDK trong cài đặt editor và export template 4.7.")
+        import zipfile
+        with zipfile.ZipFile(apk) as z:   # launcher cần khoá công khai để kiểm manifest — thiếu = APK hỏng
+            if not any(n.endswith("keys/manifest_pub.pem") for n in z.namelist()):
+                apk.unlink()
+                sys.exit("APK thiếu keys/manifest_pub.pem (include_filter) — launcher sẽ không vào được game.")
         print(f"APK: {apk} ({apk.stat().st_size / 1048576:.1f} MB, versionCode {args.version_code})")
         if args.publish:
             dst = c.BUILD / "download" / "bom.apk"

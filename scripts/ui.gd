@@ -3,6 +3,15 @@ class_name UI
 ## khung chuyển màu viền xanh sáng + vòng viền ngoài, nút có bóng nổi 3D, chữ tiêu đề Baloo 2 vàng bóng nâu, chữ thường Nunito.
 
 const BG := Color("#0a2a57")
+
+## Bề rộng màn hình theo toạ độ giao diện. Chiều cao luôn 720; màn rộng hơn 16:9 (điện thoại 19.5:9, 20:9...)
+## thì rộng hơn 1280 (project.godot: stretch aspect = expand) -> tràn màn hình, không viền đen hai bên.
+static func sw() -> float:
+	var t := Engine.get_main_loop() as SceneTree
+	return maxf(1280.0, t.root.get_visible_rect().size.x) if t != null and t.root != null else 1280.0
+
+## Lề trái để căn giữa khối thiết kế rộng 1280 trên màn rộng hơn
+static func cx() -> float: return (sw() - 1280.0) / 2.0
 const PANEL_TOP := Color("#14458c")
 const PANEL_BOT := Color("#0b2a5a")
 const EDGE := Color("#8fd3ff")

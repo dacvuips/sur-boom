@@ -63,6 +63,7 @@ var _zoom := 1.0
 var _lbl_time: Label
 var _lbl_stats: Label
 var _lbl_feed: Label
+var _top_row: Control
 var _board_popup: Control      # bảng xếp hạng (bấm nút 🏆)
 var _board_rows: VBoxContainer
 var _settings_popup: Control   # ⚙: chỉnh zoom (cho điện thoại)
@@ -164,7 +165,7 @@ func _build() -> void:
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	vp = SubViewport.new()
-	vp.size = Vector2i(1280, 720)
+	vp.size = Vector2i(int(UI.sw()), 720)
 	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 	svc.add_child(vp)
 	var sky := CanvasLayer.new()
@@ -910,13 +911,14 @@ func _build_hud() -> void:
 	_lbl_stats = _label(st, 15)
 	# góc phải trên: bản đồ nhỏ (bấm để phóng to), dưới là nút Xếp hạng + Cài đặt, rồi dòng hạ gục
 	minimap = WorldMinimap.new()
-	minimap.position = Vector2(1280 - 150 - 12, 12)
+	minimap.position = Vector2(UI.sw() - 150 - 12, 12)
 	minimap.size = Vector2(150, 150)   # nhỏ gọn, chỉ hiện vùng quanh mình (WorldMinimap.ZOOM_SMALL)
 	add_child(minimap)
 	minimap.setup(sim, me)
 	minimap.clicked.connect(func(): _toggle(_map_popup))
 	var row := HBoxContainer.new()
-	row.position = Vector2(1280 - 190 - 12, 170)
+	_top_row = row
+	row.position = Vector2(UI.sw() - 190 - 12, 170)
 	row.add_theme_constant_override("separation", 8)
 	add_child(row)
 	var bb := _button(row, Lang.t("🏆 Ranking"), Vector2(130, 40))
@@ -925,7 +927,7 @@ func _build_hud() -> void:
 	sb.add_theme_font_size_override("font_size", 22)
 	sb.pressed.connect(func(): _toggle(_settings_popup))
 	_lbl_feed = _label(self, 12, Color("#fecaca"))
-	_lbl_feed.position = Vector2(1280 - 260 - 12, 258)
+	_lbl_feed.position = Vector2(UI.sw() - 260 - 12, 258)
 	_lbl_feed.size = Vector2(260, 120)
 	_lbl_feed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_skills = _Skills.new()
@@ -953,7 +955,7 @@ func _build_hud() -> void:
 	holder.position = Vector2(TouchPad.MIN_SIDE, 0)
 	add_child(holder)
 	pad = TouchPad.new(_pv)
-	pad.map_w = 1280 - TouchPad.MIN_SIDE * 2
+	pad.map_w = UI.sw() - TouchPad.MIN_SIDE * 2
 	holder.add_child(pad)
 	_pv.layer = Control.new()   # bảng vật phẩm (Alt) vẽ trên các nút cảm ứng, cùng hệ toạ độ với pad
 	_pv.layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1008,7 +1010,7 @@ func _popup(sz: Vector2, title: String) -> Array:
 	sb.set_border_width_all(2)
 	sb.set_content_margin_all(14)
 	pc.add_theme_stylebox_override("panel", sb)
-	pc.position = (Vector2(1280, 720) - sz) / 2
+	pc.position = (Vector2(UI.sw(), 720) - sz) / 2
 	pc.custom_minimum_size = sz
 	pc.size = sz
 	root.add_child(pc)
@@ -1275,7 +1277,7 @@ class _PadView:
 	func alt_rect() -> Rect2:
 		var s := 224.0 * MatchView.ALT_SCALE
 		var lo := Vector2(-TouchPad.MIN_SIDE + 4, 22)
-		var hi := Vector2(1280 - TouchPad.MIN_SIDE - s - 4, 720 - s - 18)
+		var hi := Vector2(UI.sw() - TouchPad.MIN_SIDE - s - 4, 720 - s - 18)
 		var a: Vector2
 		if alt_board.anchor != null: a = alt_board.anchor - Vector2(s, s) / 2
 		else:   # nhân vật luôn ở giữa màn hình (camera bám theo)
@@ -1408,3 +1410,12 @@ func _exit_tree() -> void:
 	if manager != null and inst != null and me != null:
 		manager.leave(inst, me.team)
 		inst.remove_meta("viewed")
+
+## Màn hình đổi cỡ: HUD bên phải bám mép phải theo bề rộng mới
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_RESIZED or minimap == null: return
+	var w := UI.sw()
+	minimap.position.x = w - 150 - 12
+	if _top_row != null: _top_row.position.x = w - 190 - 12
+	if _lbl_feed != null: _lbl_feed.position.x = w - 260 - 12
+	if pad != null: pad.map_w = w - TouchPad.MIN_SIDE * 2

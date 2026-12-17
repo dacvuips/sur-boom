@@ -40,6 +40,7 @@ var head: PanelContainer
 var body: Control
 var hall: Control        # lớp vẽ đại sảnh (toàn màn hình)
 var hall_bg: TextureRect
+var _bg_art: Control
 var chat_timer: Timer
 var carousel_scroll := 0.0
 var hub: HubScreen       # ĐẠI CHIẾN: đại sảnh là bản đồ đi lại được (HubScreen) thay cho giao diện danh sách
@@ -59,8 +60,9 @@ func _rule_label(id: String) -> String:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(CharArt.Art.new(_draw_bg, Vector2(1280, 720)))
-	hall_bg = _limg(self, "bg.jpg", Rect2(0, 0, 1280, 720))
+	_bg_art = CharArt.Art.new(_draw_bg, Vector2(UI.sw(), 720))
+	add_child(_bg_art)
+	hall_bg = _limg(self, "bg.jpg", Rect2(0, 0, UI.sw(), 720), TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 	hub = HubScreen.new()
 	hub.blocked_fn = _modal_open
 	add_child(hub)
@@ -75,14 +77,16 @@ func _ready() -> void:
 	var hb := UI.grad(UI.PANEL_TOP, UI.PANEL_BOT, 16, 3, UI.EDGE, Color.TRANSPARENT, 3, UI.RING, 4)
 	hb.content_margin_left = 13; hb.content_margin_right = 13
 	head.add_theme_stylebox_override("panel", hb)
-	head.position = Vector2(13, 11)
+	# màn rộng hơn 16:9: nền tràn màn hình, khối giao diện 1280 nằm giữa (UI.cx() = lề trái)
+	head.position = Vector2(13 + UI.cx(), 11)
 	head.size = Vector2(1254, 56)
 	add_child(head)
 	body = Control.new()
-	body.position = Vector2(13, 80)
+	body.position = Vector2(13 + UI.cx(), 80)
 	body.size = Vector2(1254, 630)
 	add_child(body)
 	hall = Control.new()
+	hall.position.x = UI.cx()
 	hall.size = Vector2(1280, 720)
 	hall.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hall)
@@ -105,7 +109,7 @@ func _ready() -> void:
 
 ## nền: chuyển màu toả tròn từ trên xuống (radial-gradient của #lobby)
 func _draw_bg(ci: Control, _n: float) -> void:
-	ci.draw_rect(Rect2(0, 0, 1280, 720), Color("#0a2a57"))
+	ci.draw_rect(Rect2(0, 0, UI.sw(), 720), Color("#0a2a57"))
 	for i in 28:
 		var t := 1.0 - i / 27.0
 		var col: Color = Color("#3fa9ff").lerp(Color("#1565c0"), clampf(t / 0.45, 0, 1)) if t < 0.45 else Color("#1565c0").lerp(Color("#0a2a57"), (t - 0.45) / 0.55)
@@ -634,6 +638,7 @@ func zone_modal(mode_id: String) -> void:
 	var rooms_at := Vector2(180, 290)
 	var box := Control.new()
 	box.size = Vector2(1280, 720)
+	box.position.x = UI.cx()   # khối 1280 căn giữa trên màn rộng
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dim.add_child(box)
 	var draw_rooms := func(self_ref: Callable):
@@ -2404,3 +2409,13 @@ func _draw_shop_preview(ci: Control, now: float) -> void:
 		ci.draw_string(fnt, Vector2(pr.position.x, pr.get_center().y + 5), nick, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color.WHITE)
 	# pháo mừng (lúc thắng) chỉ hiện khi đang thử nó: chạy 2,5 s rồi nghỉ 1,5 s để còn thấy nhân vật
 	_draw_slot_deco(ci, sd, now, true, shop_try.has("sfan") and fposmod(now / 1000.0, 4.0) < 2.5)
+
+## Màn hình đổi cỡ (xoay máy, đổi cỡ cửa sổ trình duyệt): nền tràn màn, khối giao diện 1280 về giữa
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_RESIZED or head == null: return
+	var w := UI.sw()
+	if _bg_art != null: _bg_art.custom_minimum_size = Vector2(w, 720); _bg_art.size = Vector2(w, 720); _bg_art.queue_redraw()
+	if hall_bg != null: hall_bg.size = Vector2(w, 720)
+	head.position.x = 13 + UI.cx()
+	body.position.x = 13 + UI.cx()
+	hall.position.x = UI.cx()

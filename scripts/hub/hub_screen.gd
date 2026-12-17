@@ -161,7 +161,7 @@ func _build() -> void:
 	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(svc)
 	vp = SubViewport.new()
-	vp.size = Vector2i(1280, 720)
+	vp.size = Vector2i(int(UI.sw()), 720)
 	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_LINEAR
 	svc.add_child(vp)
 	var sky := CanvasLayer.new()
@@ -224,7 +224,7 @@ func _build_chat() -> void:
 	sb.content_margin_left = 10; sb.content_margin_right = 10; sb.content_margin_top = 8; sb.content_margin_bottom = 8
 	chat_box.add_theme_stylebox_override("panel", sb)
 	chat_box.size = Vector2(420, 190)
-	chat_box.position = Vector2((1280 - chat_box.size.x) / 2, 520)   # giữa đáy màn hình (joystick trái, cụm nút bóng phải)
+	chat_box.position = Vector2((UI.sw() - chat_box.size.x) / 2, 520)   # giữa đáy màn hình (joystick trái, cụm nút bóng phải)
 	add_child(chat_box)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
@@ -340,7 +340,7 @@ func _build_pad() -> void:
 	holder.position = Vector2(TouchPad.MIN_SIDE, 0)
 	add_child(holder)
 	pad = TouchPad.new(_pv)
-	pad.map_w = 1280 - TouchPad.MIN_SIDE * 2
+	pad.map_w = UI.sw() - TouchPad.MIN_SIDE * 2
 	holder.add_child(pad)
 
 func _pad_actions() -> void:
@@ -367,7 +367,7 @@ func _build_minimap() -> void:
 	_mini_tex = ImageTexture.create_from_image(img)
 	minimap = _Mini.new()
 	minimap.hub = self
-	minimap.position = Vector2(1280 - MINI_SIZE - 12, 84)   # dưới thẻ người chơi của thanh trên
+	minimap.position = Vector2(UI.cx() + 1280 - MINI_SIZE - 12, 84)   # thẳng dưới thẻ người chơi (khối giữa màn)   # dưới thẻ người chơi của thanh trên
 	minimap.size = Vector2(MINI_SIZE, MINI_SIZE)
 	add_child(minimap)
 	minimap.setup()
@@ -396,7 +396,7 @@ func _build_map_popup() -> void:
 	sb.set_content_margin_all(14)
 	pc.add_theme_stylebox_override("panel", sb)
 	var sz := Vector2(580, 596)
-	pc.position = Vector2((1280 - sz.x) / 2, 116)   # nằm dưới thanh trên cùng của sảnh (logo, Siêu Thị, Túi Đồ…)
+	pc.position = Vector2((UI.sw() - sz.x) / 2, 116)   # nằm dưới thanh trên cùng của sảnh (logo, Siêu Thị, Túi Đồ…)
 	pc.custom_minimum_size = sz
 	pc.size = sz
 	_map_popup.add_child(pc)
@@ -1026,3 +1026,10 @@ class _Mini:
 			var zt := "x%.1f" % zoom
 			draw_string_outline(font, Vector2(6, size.y - 6), zt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.8))
 			draw_string(font, Vector2(6, size.y - 6), zt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color.WHITE)
+
+## Màn hình đổi cỡ: HUD bám mép / giữa màn theo bề rộng mới
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_RESIZED or minimap == null: return
+	chat_box.position.x = (UI.sw() - chat_box.size.x) / 2
+	minimap.position.x = UI.cx() + 1280 - MINI_SIZE - 12
+	if pad != null: pad.map_w = UI.sw() - TouchPad.MIN_SIDE * 2

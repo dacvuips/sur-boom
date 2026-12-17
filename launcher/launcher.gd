@@ -76,7 +76,8 @@ func _run() -> void:
 			await get_tree().create_timer(1.0).timeout
 			_boot(installed)
 		else:
-			_fail("Không kết nối được máy chủ.\nKiểm tra mạng rồi thử lại.")
+			_fail("Dữ liệu máy chủ không hợp lệ (sai chữ ký).\nHãy tải bản cài mới từ trang chủ." if _bad_sig
+				else "Không kết nối được máy chủ.\nKiểm tra mạng rồi thử lại.")
 		return
 	var bad := _check(m)
 	if bad == "outdated":
@@ -108,7 +109,10 @@ func _run() -> void:
 
 # ---------------------------------------------------------------- manifest
 
+var _bad_sig := false   # kết nối được nhưng chữ ký manifest không khớp (khác lỗi mạng)
+
 func _fetch_manifest() -> Dictionary:
+	_bad_sig = false
 	if _base == "": return {}
 	var req := HTTPRequest.new()
 	req.timeout = 10.0
@@ -126,6 +130,7 @@ func _fetch_manifest() -> Dictionary:
 		if h.to_lower().begins_with("x-manifest-signature:"): sig = h.substr(h.find(":") + 1).strip_edges()
 	if not _verify(body, sig):
 		push_error("Launcher: chữ ký manifest SAI — bỏ qua dữ liệu máy chủ")
+		_bad_sig = true
 		return {}
 	var d: Variant = JSON.parse_string(body.get_string_from_utf8())
 	return d if d is Dictionary else {}
@@ -355,6 +360,7 @@ func _build_ui() -> void:
 	row.anchor_left = 0.5; row.anchor_right = 0.5; row.anchor_top = 1; row.anchor_bottom = 1
 	row.offset_left = -250; row.offset_right = 410; row.offset_top = -128; row.offset_bottom = -22
 	row.add_theme_constant_override("separation", 16)
+	row.grow_vertical = Control.GROW_DIRECTION_BEGIN   # hiện nút / chữ 2 dòng: hàng nới lên trên, không tràn khỏi đáy
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(row)
 	_mascot = TextureRect.new()

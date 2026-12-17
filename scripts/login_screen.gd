@@ -71,6 +71,7 @@ var remember_me := true
 var busy := false               # đang chờ server / đang tải gói: bỏ qua bấm thêm
 ## đã thử vào lại bằng phiên đã lưu (chỉ 1 lần mỗi lần mở game; đổi ngôn ngữ dựng lại màn hình không thử lại)
 static var _resume_tried := false
+var _top: Control   # hàng nút trên cùng (nhạc, ngôn ngữ, toàn màn hình...) — bám mép phải
 var authed := {}                # đã đăng nhập xong nhưng chưa tải xong gói (bấm 1P lại = thử tải lại)
 var sheet: Texture2D
 var f_user: LineEdit
@@ -133,6 +134,7 @@ func _ready() -> void:
 	page.move_child(bottom_gap, bottom.get_index())
 	# ---------- góc phải trên: âm nhạc, hiệu ứng, ngôn ngữ, FPS, toàn màn hình, ghi nhớ đăng nhập
 	var top := UI.hbox(self, 8)
+	_top = top
 	_top_pill(top, func(): return Lang.t("🎵 Music: ") + (Lang.t("On") if Sfx.music_on else Lang.t("Off")), func(): Sfx.toggle_music())
 	_top_pill(top, func(): return Lang.t("🔊 Effects: ") + (Lang.t("On") if Sfx.sfx_on else Lang.t("Off")), func(): Sfx.toggle_sfx())
 	_top_pill(top, func(): return Lang.label(), func(): Lang.toggle(); lang_changed.emit.call_deferred())
@@ -145,8 +147,8 @@ func _ready() -> void:
 		if remember_me: Api._save_session()
 		else: Api.forget_saved())
 	top.reset_size()
-	top.position = Vector2(1280 - 12 - top.get_combined_minimum_size().x, 10)
-	top.resized.connect(func(): top.position.x = 1280 - 12 - top.size.x)   # chữ nút đổi dài/ngắn: giữ sát mép phải
+	top.position = Vector2(UI.sw() - 12 - top.get_combined_minimum_size().x, 10)
+	top.resized.connect(func(): top.position.x = UI.sw() - 12 - top.size.x)   # chữ nút đổi dài/ngắn: giữ sát mép phải
 	_set_mode(false)
 	if pending.is_empty(): f_user.grab_focus()
 	else: _show_setup(pending)   # đổi ngôn ngữ giữa chừng: dựng lại đúng bước tạo nhân vật
@@ -664,3 +666,7 @@ func _download_popup() -> Dictionary:
 	d.retry.visible = false
 	d.close.visible = false
 	return d
+
+## Màn hình đổi cỡ (xoay máy, đổi cỡ cửa sổ trình duyệt): hàng nút trên cùng giữ sát mép phải
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _top != null: _top.position.x = UI.sw() - 12 - _top.size.x

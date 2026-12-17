@@ -22,6 +22,7 @@ func _ready() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	Sfx.init(self)
+	get_tree().root.size_changed.connect(_fit_stage)   # xoay máy / đổi cỡ cửa sổ: căn lại bàn chơi
 	Api.init(self)       # server tài khoản (rỗng = chế độ trong máy)
 	Content.init(self)   # gói nội dung tải sau khi đăng nhập (bản Web / APK)
 	if SaveData.online(): get_tree().auto_accept_quit = false   # đóng game: gửi nốt hồ sơ rồi mới thoát
@@ -82,6 +83,15 @@ func _show_lobby(a: Dictionary, room = null) -> void:
 		SaveData.logout_async()   # gửi nốt hồ sơ, huỷ phiên ở server
 		SceneFx.play(self, "lobby", _show_login, lobby.profile.character, lobby.profile.equip))
 
+## bàn chơi: lớn nhất vừa màn hình, nằm giữa (màn rộng thì hai bên là nền)
+## chừa TOP phía trên bản đồ để nhân vật hàng đầu vẫn có chỗ cho đầu, tên và mũi tên đỏ lớn
+func _fit_stage() -> void:
+	if stage == null or not is_instance_valid(stage): return
+	const TOP := 66.0
+	var k: float = min(UI.sw() / 620.0, 720.0 / (540.0 + TOP))
+	stage.scale = Vector2(k, k)
+	stage.position = Vector2((UI.sw() - 620 * k) / 2, TOP * k + (720 - (540 + TOP) * k) / 2)
+
 func _start(cfg: Dictionary) -> void:
 	last_cfg = cfg
 	if Modes.mode_by_id(cfg.mode).get("world", false):
@@ -93,10 +103,7 @@ func _start(cfg: Dictionary) -> void:
 	stage = Node2D.new()
 	# bảng thông tin bên phải giờ là popup (nút ☰) → bản đồ chiếm trọn chiều cao, căn giữa màn hình
 	# chừa TOP phía trên bản đồ để nhân vật hàng đầu vẫn có chỗ cho đầu, tên và mũi tên đỏ lớn
-	const TOP := 66.0
-	var k: float = min(1280.0 / 620.0, 720.0 / (540.0 + TOP))
-	stage.scale = Vector2(k, k)
-	stage.position = Vector2((1280 - 620 * k) / 2, TOP * k + (720 - (540 + TOP) * k) / 2)
+	_fit_stage()
 	add_child(stage)
 	match_view = MatchView.new()
 	stage.add_child(match_view)
