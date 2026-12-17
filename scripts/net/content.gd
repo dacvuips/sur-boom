@@ -9,7 +9,7 @@ extends Node
 ##
 ## Tải gói cần token tải gói (Api.pack_token, chỉ cấp sau khi đăng nhập): Caddy hỏi server trước khi phát file.
 ## APK: gói lưu ở user://content/ (giữ qua các lần mở app; bản mới chỉ tải gói đổi — tên file có mã băm).
-## Web: gói lưu trong bộ nhớ (/tmp); lần sau trình duyệt lấy lại từ HTTP cache (file bất biến) nên rất nhanh.
+## Web: gói nạp từ bộ nhớ (/tmp); bản gốc cất trong Cache Storage của trình duyệt -> F5 / lần sau không tải lại.
 ## Chạy trong editor / không có content_packs.json: mọi thứ đã có sẵn trong res:// -> sẵn sàng ngay.
 
 signal progress(done: int, total: int, text: String)
@@ -109,7 +109,11 @@ func _present(p: Dictionary) -> bool:
 
 ## xoá gói của bản cũ không còn dùng (APK — tiết kiệm bộ nhớ máy)
 func _cleanup(list: Array) -> void:
-	if OS.has_feature("web"): return
+	if OS.has_feature("web"):   # bộ nhớ trình duyệt: bỏ gói bản cũ khỏi Cache Storage
+		var urls := []
+		for p in list: urls.append(_url(str(p.file)))
+		JavaScriptBridge.eval("window.__bomPrune && window.__bomPrune(%s)" % JSON.stringify(JSON.stringify(urls)), true)
+		return
 	var keep := {}
 	for p in list: keep[str(p.file)] = true
 	var inst_file := NATIVE_DIR.path_join("installed.json")
@@ -174,13 +178,40 @@ func _fetch(p: Dictionary, token: String) -> String:
 
 ## Web: fetch của trình duyệt (JS) -> kiểm sha256 bằng crypto.subtle -> engine.copyToFS vào /tmp.
 ## Không dùng HTTPRequest: bản Web của Godot chỉ đọc 1 mẩu mạng (~64 KB) mỗi khung hình -> chỉ vài MB/s.
-## Trình duyệt lưu gói trong HTTP cache (file bất biến) nên lần sau gần như tức thì.
+## Gói tải xong được cất vào Cache Storage của trình duyệt ("bom-packs"): F5 / mở lại trình duyệt lấy ngay từ máy,
+## không tải lại (vẫn kiểm sha256). Gói bản cũ bị xoá khỏi đó sau mỗi lần nạp (__bomPrune).
 const _JS_FETCH := """
 window.__bomDl = window.__bomDl || {};
+window.__bomCache = function () {
+	if (!('caches' in window) || !window.isSecureContext) return Promise.resolve(null);
+	if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+	return caches.open('bom-packs').catch(() => null);
+};
+window.__bomHex = async function (buf) {
+	if (!(window.crypto && crypto.subtle)) return '';
+	const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+	return Array.from(h, b => b.toString(16).padStart(2, '0')).join('');
+};
 window.__bomFetch = window.__bomFetch || async function (id, url, token, path, sha) {
-	const st = window.__bomDl[id] = {loaded: 0, done: false, err: '', code: 0, verified: false};
+	const st = window.__bomDl[id] = {loaded: 0, done: false, err: '', code: 0, verified: false, cached: false};
 	try {
-		const r = await fetch(url, {headers: {Authorization: 'Bearer ' + token}});
+		const cache = await window.__bomCache();
+		if (cache) {   // đã có trên máy (lần trước tải về)
+			try {
+				const hit = await cache.match(url);
+				if (hit) {
+					const buf = new Uint8Array(await hit.arrayBuffer());
+					if (await window.__bomHex(buf) === sha) {
+						st.loaded = buf.length; st.verified = true; st.cached = true; st.code = 200;
+						engine.copyToFS(path, buf);
+						st.done = true;
+						return;
+					}
+					await cache.delete(url);   // hỏng -> tải lại
+				}
+			} catch (e) { console.warn('bom cache read', e); }
+		}
+		const r = await fetch(url, {headers: {Authorization: 'Bearer ' + token}, cache: 'no-store'});
 		st.code = r.status;
 		if (!r.ok) { st.err = 'http'; st.done = true; return; }
 		const reader = r.body.getReader(); const parts = [];
@@ -188,15 +219,23 @@ window.__bomFetch = window.__bomFetch || async function (id, url, token, path, s
 		const buf = new Uint8Array(st.loaded); let o = 0;
 		for (const p of parts) { buf.set(p, o); o += p.length; }
 		parts.length = 0;
-		if (window.crypto && crypto.subtle) {
-			const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-			const hex = Array.from(h, b => b.toString(16).padStart(2, '0')).join('');
+		const hex = await window.__bomHex(buf);
+		if (hex) {
 			if (hex !== sha) { st.err = 'sha'; st.done = true; return; }
 			st.verified = true;
 		}
 		engine.copyToFS(path, buf);
+		if (cache) {   // cất lại cho lần sau (xong rồi mới báo done: F5 ngay sau đó vẫn còn)
+			try { await cache.put(url, new Response(buf, {headers: {'Content-Type': 'application/octet-stream'}})); }
+			catch (e) { console.warn('bom cache put (hết chỗ?)', e); }
+		}
 		st.done = true;
 	} catch (e) { st.err = String(e); st.done = true; }
+};
+window.__bomPrune = async function (keepJson) {
+	const cache = await window.__bomCache(); if (!cache) return;
+	const keep = new Set(JSON.parse(keepJson));
+	for (const req of await cache.keys()) if (!keep.has(req.url)) await cache.delete(req);
 };
 """
 var _web_verified := false

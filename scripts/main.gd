@@ -38,6 +38,8 @@ func _ready() -> void:
 	_show_login()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		SaveData.push_now()   # APK xuống nền (có thể bị tắt hẳn) / web chuyển tab: gửi hồ sơ ngay
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and SaveData.online():
 		var t := get_tree().create_timer(5.0)   # mạng hỏng: không giữ game quá 5 giây
 		var done := [false]

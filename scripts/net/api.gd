@@ -6,7 +6,10 @@ extends Node
 ##   2. ProjectSettings bom/network/api_url  ("auto" = cùng tên miền với trang web — bản Web)
 ##      APK: tools/build_launcher_apk.py ghi địa chỉ thật vào project.godot của APK.
 ## Rỗng = chế độ ngoại tuyến cũ (tài khoản trong máy) — chỉ dùng khi phát triển trong editor.
-## Access token / refresh token chỉ giữ trong RAM (không ghi ra đĩa): thoát game là phải đăng nhập lại.
+## Access token chỉ giữ trong RAM. Refresh token: bật "Ghi nhớ đăng nhập" (persist) thì ghi vào user://session.cfg
+## (APK: thư mục riêng của app; Web: IndexedDB của trang) -> F5 / mở lại app vào thẳng game, không mất phiên.
+## Refresh token đổi mỗi lần dùng (server phát hiện dùng lại = bị lộ -> huỷ cả chuỗi), file được ghi lại mỗi lần đổi.
+## Tắt ghi nhớ / đăng xuất / phiên hết hạn -> xoá file.
 
 const SETTING_URL := "bom/network/api_url"
 const TIMEOUT := 15.0
@@ -17,6 +20,9 @@ static var _access := ""
 static var _access_until := 0.0     # Time.get_unix_time_from_system()
 static var _refresh := ""
 static var _refreshing := false
+## true = ghi refresh token ra đĩa (người chơi bật "Ghi nhớ đăng nhập")
+static var persist := false
+const SESSION_FILE := "user://session.cfg"
 
 static func init(host: Node) -> void:
 	if inst != null: return
@@ -46,11 +52,42 @@ static func logged_in() -> bool:
 
 static func clear_session() -> void:
 	_access = ""; _refresh = ""; _access_until = 0.0
+	forget_saved()
 
 static func _set_session(d: Dictionary) -> void:
 	_access = str(d.get("access_token", ""))
 	_refresh = str(d.get("refresh_token", ""))
 	_access_until = Time.get_unix_time_from_system() + float(d.get("expires_in", 60)) - 30.0
+	_save_session()
+
+# ---------------------------------------------------------------- giữ phiên qua F5 / mở lại app
+static func _save_session() -> void:
+	if not persist or _refresh == "": return
+	var c := ConfigFile.new()
+	c.set_value("s", "server", base_url)
+	c.set_value("s", "refresh", _refresh)
+	c.save(SESSION_FILE)   # bản Web: đóng file là Godot tự đồng bộ user:// vào IndexedDB
+
+static func forget_saved() -> void:
+	if FileAccess.file_exists(SESSION_FILE): DirAccess.remove_absolute(SESSION_FILE)
+
+static func has_saved_session() -> bool:
+	if base_url == "" or not FileAccess.file_exists(SESSION_FILE): return false
+	var c := ConfigFile.new()
+	return c.load(SESSION_FILE) == OK and str(c.get_value("s", "server", "")) == base_url and str(c.get_value("s", "refresh", "")) != ""
+
+## Lấy lại phiên đã lưu (đổi refresh token lấy access token mới). Lỗi mạng: giữ file để lần sau thử lại;
+## server từ chối (hết hạn / bị huỷ): xoá file.
+static func restore() -> Dictionary:
+	if not has_saved_session(): return {"ok": false, "code": 401, "data": {}, "error": ""}
+	var c := ConfigFile.new()
+	c.load(SESSION_FILE)
+	_refresh = str(c.get_value("s", "refresh", ""))
+	_access = ""; _access_until = 0.0
+	persist = true
+	var r := await _do_refresh()   # bị từ chối -> _do_refresh đã xoá file
+	if not r.ok: _access = ""; _refresh = ""; _access_until = 0.0   # mất mạng: giữ file, lần sau thử lại
+	return r
 
 ## Gửi 1 yêu cầu. Trả {ok, code, data, error} — error là câu hiển thị được (đã dịch).
 ## auth = true: kèm access token, hết hạn thì tự refresh 1 lần.
@@ -78,8 +115,12 @@ static func _do_refresh() -> Dictionary:
 	var res := await inst._send(HTTPClient.METHOD_POST, "/v1/auth/refresh", {"refresh_token": _refresh}, "")
 	_refreshing = false
 	if res.ok: _set_session(res.data)
-	else: clear_session()
+	elif not _transient(res.code): clear_session()   # server từ chối (hết hạn / bị huỷ): đăng nhập lại
 	return res
+
+## lỗi mạng / server tạm lỗi: giữ phiên để thử lại, không bắt đăng nhập lại
+static func _transient(code: int) -> bool:
+	return code == 0 or code >= 500 or code == 429
 
 func _send(method: int, path: String, body, bearer: String) -> Dictionary:
 	var req := HTTPRequest.new()
@@ -140,6 +181,9 @@ static func logout() -> void:
 
 static func set_identity(nickname: String, character: String) -> Dictionary:
 	return await call_api(HTTPClient.METHOD_POST, "/v1/account/identity", {"nickname": nickname, "character": character})
+
+static func me() -> Dictionary:
+	return await call_api(HTTPClient.METHOD_GET, "/v1/account/me")
 
 static func get_profile() -> Dictionary:
 	return await call_api(HTTPClient.METHOD_GET, "/v1/profile")

@@ -1094,6 +1094,7 @@ const VI := {
 	"Downloading game data": "Đang tải dữ liệu game",
 	"Connecting...": "Đang kết nối...",
 	"Retry": "Thử lại",
+	"Signing you back in...": "Đang vào lại game...",
 	"First time only: the game downloads its pictures and sounds. Next time it starts right away.": "Lần đầu vào game cần tải hình ảnh và âm thanh. Lần sau vào ngay, không phải tải lại.",
 	"(press 1P to retry)": "(bấm 1P để thử lại)",
 	"Please contact support to recover your password.": "Vui lòng liên hệ hỗ trợ để lấy lại mật khẩu.",

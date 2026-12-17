@@ -224,3 +224,17 @@ Nên làm tiếp:
 - Sao lưu CSDL hằng ngày (`deploy/backup_db.sh`, đã đặt lịch). Sao lưu thư mục `secrets/` trên VPS: mất
   `password_pepper` là mất mọi mật khẩu.
 - Cập nhật image định kỳ. CI chạy `govulncheck`; image account là distroless, không có shell, chạy không root.
+
+## Logo, ảnh khởi động, icon (không dùng hình của Godot)
+
+- `python tools/client/make_brand.py` tạo từ `web/assets/ui/logo.png` + `web/assets/ui/mascot.webp` các file `assets/ui/login/brand_*.png`: ảnh khởi động (`application/boot_splash/image`), icon (`application/config/icon`), icon Android adaptive/đơn sắc.
+- Web: khung HTML riêng `docker/web/shell.html` (preset Web, `html/custom_html_shell`) — nền là ảnh khởi động, nhân vật bóng nước, thanh tải %, MB, tốc độ; lỗi hiện bằng tiếng Việt kèm nút "Thử lại".
+- APK: icon/splash lấy từ các file trên (`build_launcher_apk.py`), màn launcher dùng cùng ảnh nền + thanh tải. Xem nhanh giao diện: `godot --path build/launcher_project -- --launcher-shot=ui.png`.
+- Đổi ảnh khởi động/icon = đổi project.godot -> settings_hash đổi: phát APK mới TRƯỚC rồi mới phát core.
+
+## F5 / mở lại app không mất dữ liệu
+
+- **Phiên đăng nhập**: bật "Ghi nhớ đăng nhập" (mặc định bật) thì refresh token được ghi vào `user://session.cfg` (APK: thư mục riêng của app; Web: IndexedDB của trang). F5 hoặc mở lại app sẽ vào thẳng game. Token đổi mỗi lần dùng và file được ghi lại theo. Tắt ghi nhớ, đăng xuất, hoặc phiên hết hạn (30 ngày, `REFRESH_TTL`) thì file bị xoá. Mất mạng thì giữ phiên để thử lại, không bắt đăng nhập lại.
+- **Gói dữ liệu bản Web**: tải xong (đã kiểm sha256) thì cất vào Cache Storage `bom-packs` của trình duyệt. F5 hoặc lần sau lấy từ máy, không tải lại qua mạng. Gói của bản cũ bị xoá sau mỗi lần nạp. Gói bị trình duyệt dọn mất thì tự tải lại. APK vẫn giữ gói trong `user://content/` như trước.
+- **Hồ sơ**: gom 0.3 giây rồi gửi. Gửi ngay khi APK xuống nền hoặc trang mất focus. Bản Web còn gửi nốt bằng `fetch keepalive` lúc F5 hoặc đóng tab (`pagehide`).
+- Địa chỉ `/play` (thiếu dấu `/`) chuyển hướng sang `/play/`.

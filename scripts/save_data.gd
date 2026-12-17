@@ -40,6 +40,21 @@ static func login_async(username: String, password: String, registering: bool) -
 	else: r = await Api.login(username, password)
 	if not r.ok: return {"ok": false, "error": r.error}
 	_online_acc = r.data.get("account", {})
+	return await _load_cloud()
+
+## F5 / mở lại app: dùng phiên đã lưu ("Ghi nhớ đăng nhập") -> không cần gõ lại mật khẩu
+static func resume_async() -> Dictionary:
+	if not online() or not Api.has_saved_session(): return {"ok": false, "error": ""}
+	var r := await Api.restore()
+	if not r.ok: return {"ok": false, "error": ""}
+	var me := await Api.me()
+	if not me.ok:
+		if me.code != 0 and me.code < 500: Api.clear_session()
+		return {"ok": false, "error": ""}
+	_online_acc = me.data
+	return await _load_cloud()
+
+static func _load_cloud() -> Dictionary:
 	var p := await Api.get_profile()
 	if not p.ok:
 		Api.clear_session()
@@ -72,10 +87,10 @@ static func flush() -> void:
 		await Api.inst.get_tree().process_frame
 
 ## Gửi hồ sơ lên server. Gom nhiều lần lưu sát nhau thành 1 lần gửi; lỗi mạng thì thử lại sau.
-static func _push() -> void:
+static func _push(gather := true) -> void:
 	if _pushing or Api.inst == null: return
 	_pushing = true
-	await Api.inst.get_tree().create_timer(1.0).timeout   # gom các lần lưu liên tiếp (mua nhiều món...)
+	if gather: await Api.inst.get_tree().create_timer(0.3).timeout   # gom các lần lưu sát nhau (mua nhiều món...)
 	var fails := 0
 	while _push_wanted and Api.logged_in():
 		_push_wanted = false
@@ -83,6 +98,7 @@ static func _push() -> void:
 		if r.ok:
 			fails = 0
 			_cloud_rev = int(r.data.get("rev", _cloud_rev + 1))
+			if not _push_wanted: _web_pending_clear()
 			if r.data.get("clamped", false):   # server cắt bớt (tăng quá nhanh / tự cộng Coin) -> lấy bản của server
 				_adopt(r.data.get("data", {}))
 		elif r.code == 409:   # máy khác vừa lưu: lấy bản mới nhất của server
@@ -212,9 +228,40 @@ static func save_profile(acc: Dictionary, p: Dictionary) -> void:
 		_cloud = p.duplicate(true)
 		_cloud_live = p
 		_push_wanted = true
+		_web_pending()
 		_push()
 		return
 	_write(_profile_path(acc.username), p)
+
+## Bản Web: F5 / đóng tab ngay sau khi lưu -> trình duyệt vẫn gửi nốt hồ sơ (fetch keepalive lúc "pagehide").
+## Hồ sơ đã gửi xong thì xoá bản chờ. keepalive giới hạn ~64 KB thân yêu cầu.
+const _JS_UNLOAD := """
+if (!window.__bomUnload) {
+	window.__bomUnload = true;
+	const send = function () {
+		const p = window.__bomPending; if (!p) return;
+		window.__bomPending = null;
+		try { fetch(p.url, {method: 'PUT', keepalive: true, headers: {'Content-Type': 'application/json',
+			'Authorization': 'Bearer ' + p.token}, body: p.body}); } catch (e) {}
+	};
+	window.addEventListener('pagehide', send);
+	document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') send(); });
+}"""
+
+static func _web_pending() -> void:
+	if not OS.has_feature("web") or not Api.logged_in(): return
+	var body := JSON.stringify({"rev": _cloud_rev, "data": _cloud})
+	if body.length() > 60000: return
+	JavaScriptBridge.eval(_JS_UNLOAD, true)
+	JavaScriptBridge.eval("window.__bomPending = %s" % JSON.stringify(
+		{"url": Api.base_url + "/v1/profile", "token": Api._access, "body": body}), true)
+
+static func _web_pending_clear() -> void:
+	if OS.has_feature("web"): JavaScriptBridge.eval("window.__bomPending = null", true)
+
+## APK bị đưa xuống nền / web mất focus: gửi ngay, không chờ gom
+static func push_now() -> void:
+	if online() and _push_wanted and not _pushing: _push(false)
 
 static func tier_of(rp: int) -> Array:
 	var t: Array = TIERS[0]

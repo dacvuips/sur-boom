@@ -69,6 +69,8 @@ var picked := ""                 # nhân vật đang chọn ở bước tạo nh
 var pending := {}                # tài khoản đã đăng nhập nhưng chưa chọn biệt danh / nhân vật
 var remember_me := true
 var busy := false               # đang chờ server / đang tải gói: bỏ qua bấm thêm
+## đã thử vào lại bằng phiên đã lưu (chỉ 1 lần mỗi lần mở game; đổi ngôn ngữ dựng lại màn hình không thử lại)
+static var _resume_tried := false
 var authed := {}                # đã đăng nhập xong nhưng chưa tải xong gói (bấm 1P lại = thử tải lại)
 var sheet: Texture2D
 var f_user: LineEdit
@@ -137,13 +139,34 @@ func _ready() -> void:
 	_top_pill(top, func(): return Lang.t("⛶ Fullscreen"), func():
 		var w := get_window()
 		w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN)
-	_top_pill(top, func(): return Lang.t("🔖 Remember me: ") + (Lang.t("On") if remember_me else Lang.t("Off")), func(): remember_me = not remember_me)
+	_top_pill(top, func(): return Lang.t("🔖 Remember me: ") + (Lang.t("On") if remember_me else Lang.t("Off")), func():
+		remember_me = not remember_me
+		Api.persist = remember_me
+		if remember_me: Api._save_session()
+		else: Api.forget_saved())
 	top.reset_size()
 	top.position = Vector2(1280 - 12 - top.get_combined_minimum_size().x, 10)
 	top.resized.connect(func(): top.position.x = 1280 - 12 - top.size.x)   # chữ nút đổi dài/ngắn: giữ sát mép phải
 	_set_mode(false)
 	if pending.is_empty(): f_user.grab_focus()
 	else: _show_setup(pending)   # đổi ngôn ngữ giữa chừng: dựng lại đúng bước tạo nhân vật
+	if pending.is_empty() and not _resume_tried and SaveData.online() and Api.has_saved_session():
+		_resume_tried = true
+		_resume.call_deferred()
+
+## F5 / mở lại app: có phiên đã lưu ("Ghi nhớ đăng nhập") -> vào thẳng game, không phải gõ lại mật khẩu
+func _resume() -> void:
+	if busy: return
+	busy = true
+	_info(Lang.t("Signing you back in..."))
+	var res: Dictionary = await SaveData.resume_async()
+	busy = false
+	if not is_inside_tree(): return
+	if not res.ok:
+		msg.text = ""   # phiên hết hạn / mất mạng: đăng nhập như thường
+		return
+	authed = res.account
+	_submit()
 
 # ---------------------------------------------------------------- tải ảnh
 ## đọc ảnh trực tiếp từ file, không cần Godot đã import (ảnh mới thêm chưa có .import)
@@ -576,6 +599,7 @@ func _submit() -> void:
 		if err != "": return _fail(err)
 		busy = true
 		_info(Lang.t("Connecting...") if SaveData.online() else "")
+		Api.persist = remember_me   # ghi nhớ = giữ phiên qua F5 / mở lại app
 		var res: Dictionary = await SaveData.login_async(u, p, registering)
 		busy = false
 		if not is_inside_tree(): return
